@@ -13,6 +13,7 @@ import {
   formatarQuantidade,
   rotuloPrioridade,
 } from "../_components/StatusOrdem";
+import { LotesDaOrdem } from "../_components/LotesDaOrdem";
 
 function DetalheOrdemConteudo() {
   const params = useParams();
@@ -205,6 +206,8 @@ function DetalheOrdemConteudo() {
               </>
             )}
           </div>
+
+          <LotesDaOrdem ordemId={ordem.id} />
         </>
       )}
     </section>

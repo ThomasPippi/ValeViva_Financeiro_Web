@@ -62,37 +62,6 @@ export type Expedicao = {
   dataHora: string;
 };
 
-export type RastreabilidadeLote = {
-  codigoLote: string;
-  produtoCodigo?: string;
-  produtoDescricao?: string;
-  ordemOrigem?: string | null;
-  validade?: string | null;
-  statusQualidade?: string;
-  saldoAtual?: number;
-  movimentacoes?: MovimentacaoEstoque[];
-  destinos?: string[];
-};
-
-type RastreabilidadeApiResponse = {
-  lote?: {
-    codigo?: string;
-    produtoNome?: string;
-    ordemOrigemId?: number | null;
-    dataValidade?: string | null;
-    statusQualidade?: string;
-  };
-  saldoAtual?: number;
-  movimentacoes?: Array<{
-    id: number;
-    tipo: string;
-    quantidade: string | number;
-    dataHora: string;
-    usuario: string;
-    origemDestino?: string | null;
-  }>;
-};
-
 // "/backend" é redirecionado para a API Spring no next.config.ts (evita erro de CORS)
 const API_BASE_URL = "/backend";
 
@@ -156,33 +125,4 @@ export async function registrarExpedicao(
     body: JSON.stringify(payload),
   });
   return parseResponse<MovimentacaoEstoque | Record<string, unknown>>(res);
-}
-
-export async function consultarRastreabilidadeLote(
-  codigoLote: string
-): Promise<RastreabilidadeLote> {
-  const res = await fetch(
-    `${API_BASE_URL}/lotes/${encodeURIComponent(codigoLote)}/rastreabilidade`,
-    { cache: "no-store" }
-  );
-  const raw = await parseResponse<RastreabilidadeApiResponse>(res);
-
-  return {
-    codigoLote: raw.lote?.codigo ?? codigoLote,
-    produtoDescricao: raw.lote?.produtoNome,
-    ordemOrigem:
-      raw.lote?.ordemOrigemId != null ? `OP #${raw.lote.ordemOrigemId}` : null,
-    validade: raw.lote?.dataValidade ?? null,
-    statusQualidade: raw.lote?.statusQualidade,
-    saldoAtual: raw.saldoAtual,
-    movimentacoes: (raw.movimentacoes ?? []).map((m) => ({
-      id: m.id,
-      tipo: m.tipo,
-      codigoLote: raw.lote?.codigo ?? codigoLote,
-      quantidade: Number(m.quantidade),
-      dataHora: m.dataHora,
-      usuario: m.usuario,
-      origemDestino: m.origemDestino ?? null,
-    })),
-  };
 }

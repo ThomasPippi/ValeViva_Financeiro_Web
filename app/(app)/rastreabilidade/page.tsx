@@ -1,167 +1,238 @@
 "use client";
 
-import { FormEvent, useState } from "react";
-import {
-  buscarRastreabilidadeLote,
-  type RastreabilidadeLote,
-} from "../../lib/rastreabilidade";
+import { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import styles from "@/app/styles/paginas.module.css";
+import { mensagemDeErro } from "@/app/lib/api";
+import { formatDate } from "@/app/lib/format";
+import { buscarRastreabilidade, type RastreabilidadeLote } from "@/app/lib/lotes";
+import { QualidadeTag, ValidadeTag, formatarQuantidade } from "../lotes/_components/StatusLote";
 
-function formatarData(valor?: string | null): string {
-  if (!valor) return "—";
-  const d = new Date(`${valor.slice(0, 10)}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return valor;
-  return d.toLocaleDateString("pt-BR");
-}
-
-function formatarDataHora(valor?: string | null): string {
-  if (!valor) return "—";
+function formatarDataHora(valor: string) {
   const d = new Date(valor);
   if (Number.isNaN(d.getTime())) return valor;
-  return d.toLocaleString("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return d.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 }
 
-export default function RastreabilidadeLotePage() {
-  const [codigo, setCodigo] = useState("");
+function RastreabilidadeConteudo() {
+  const router = useRouter();
+  // o código fica na URL (/rastreabilidade?codigo=L123) para dar para compartilhar o link
+  const codigoUrl = useSearchParams().get("codigo") ?? "";
+
+  const [codigo, setCodigo] = useState(codigoUrl);
   const [rastreio, setRastreio] = useState<RastreabilidadeLote | null>(null);
   const [buscando, setBuscando] = useState(false);
+  const [erro, setErro] = useState("");
 
-  async function handleSubmit(e: FormEvent) {
+  useEffect(() => {
+    if (!codigoUrl) return;
+    let ativo = true;
+    buscarRastreabilidade(codigoUrl)
+      .then((dados) => {
+        if (!ativo) return;
+        setRastreio(dados);
+        setErro("");
+      })
+      .catch((e) => {
+        if (!ativo) return;
+        setRastreio(null);
+        setErro(mensagemDeErro(e, "Lote não encontrado."));
+      })
+      .finally(() => ativo && setBuscando(false));
+    return () => {
+      ativo = false;
+    };
+  }, [codigoUrl]);
+
+  function consultar(e: React.FormEvent) {
     e.preventDefault();
     const limpo = codigo.trim();
-    if (!limpo) return;
-
+    if (!limpo || limpo === codigoUrl) return;
     setBuscando(true);
-    try {
-      const dados = await buscarRastreabilidadeLote(limpo);
-      setRastreio(dados);
-    } catch {
-      setRastreio(null);
-    } finally {
-      setBuscando(false);
-    }
+    router.push(`/rastreabilidade?codigo=${encodeURIComponent(limpo)}`);
   }
 
-  return (
-    <section style={{ padding: 24, maxWidth: 1080, margin: "0 auto" }}>
-      <header style={{ marginBottom: 20 }}>
-        <h1 style={{ margin: 0, fontSize: 24 }}>Rastreabilidade do lote</h1>
-        <p style={{ margin: "4px 0 0", opacity: 0.75, fontSize: 14 }}>
-          Origem, qualidade, validade, movimentações e destinos expedidos (RN07)
-        </p>
-      </header>
+  const lote = rastreio?.lote;
+  const entradas = rastreio?.movimentacoes.filter((m) => m.tipo === "ENTRADA") ?? [];
+  const saidas = rastreio?.movimentacoes.filter((m) => m.tipo === "SAIDA") ?? [];
+  const soma = (lista: typeof entradas) => lista.reduce((t, m) => t + Number(m.quantidade), 0);
 
-      <form
-        onSubmit={handleSubmit}
-        style={{
-          display: "flex",
-          gap: 10,
-          marginBottom: 20,
-          flexWrap: "wrap",
-        }}
-      >
+  return (
+    <section className={styles.pagina}>
+      <div className={styles.cabecalho}>
+        <div>
+          <h1 className={styles.titulo}>Rastreabilidade do lote</h1>
+          <p className={styles.subtitulo}>
+            Origem, qualidade, validade, movimentações e destinos expedidos (RN07)
+          </p>
+        </div>
+        <Link href="/lotes" className={styles.botaoSecundario}>
+          Ver todos os lotes
+        </Link>
+      </div>
+
+      <form className={styles.filtros} onSubmit={consultar}>
         <input
-          type="text"
+          className={`${styles.input} ${styles.campoBusca}`}
           placeholder="Código do lote"
           value={codigo}
           onChange={(e) => setCodigo(e.target.value)}
-          style={{
-            padding: "9px 12px",
-            borderRadius: 8,
-            border: "1px solid rgba(128, 128, 128, 0.35)",
-            background: "transparent",
-            color: "inherit",
-            minWidth: 260,
-          }}
         />
-        <button
-          type="submit"
-          disabled={buscando}
-          style={{
-            padding: "9px 16px",
-            borderRadius: 8,
-            border: "none",
-            fontWeight: 600,
-            cursor: "pointer",
-          }}
-        >
+        <button type="submit" className={styles.botao} disabled={buscando}>
           {buscando ? "Consultando..." : "Consultar lote"}
         </button>
       </form>
 
-      {rastreio ? (
-        <div
-          style={{
-            padding: 18,
-            borderRadius: 12,
-            border: "1px solid rgba(128, 128, 128, 0.25)",
-            display: "grid",
-            gap: 12,
-            fontSize: 14,
-          }}
-        >
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-              gap: 10,
-            }}
-          >
-            <div>
-              <strong>Lote:</strong> {rastreio.codigoLote}
+      {erro && <p className={styles.erro}>{erro}</p>}
+
+      {!codigoUrl && !rastreio && (
+        <p className={styles.vazio}>Digite um código de lote para consultar a rastreabilidade.</p>
+      )}
+
+      {rastreio && lote && (
+        <>
+          <div className={styles.card}>
+            <div className={styles.cardTitulo}>
+              <h2>
+                {lote.codigo} <QualidadeTag status={lote.statusQualidade} /> <ValidadeTag lote={lote} />
+              </h2>
             </div>
-            <div>
-              <strong>Produto:</strong>{" "}
-              {rastreio.produtoCodigo
-                ? `${rastreio.produtoCodigo} — ${rastreio.produtoDescricao ?? ""}`
-                : rastreio.produtoDescricao ?? "—"}
-            </div>
-            <div>
-              <strong>Ordem de origem:</strong> {rastreio.ordemOrigem ?? "—"}
-            </div>
-            <div>
-              <strong>Qualidade:</strong> {rastreio.statusQualidade ?? "—"}
-            </div>
-            <div>
-              <strong>Validade:</strong> {formatarData(rastreio.validade)}
-            </div>
-            <div>
-              <strong>Saldo atual:</strong> {rastreio.saldoAtual ?? "—"}
-            </div>
+            <dl className={styles.resumo}>
+              <div>
+                <dt>Produto</dt>
+                <dd>
+                  <Link href={`/produtos/${lote.produtoId}`} className={styles.link}>
+                    {lote.produtoCodigo}
+                  </Link>{" "}
+                  - {lote.produtoNome}
+                </dd>
+              </div>
+              <div>
+                <dt>Ordem de origem</dt>
+                <dd>
+                  {lote.ordemOrigemId ? (
+                    <Link href={`/ordens/${lote.ordemOrigemId}`} className={styles.link}>
+                      OP-{lote.ordemOrigemId}
+                    </Link>
+                  ) : (
+                    "—"
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Fabricação</dt>
+                <dd>{formatDate(lote.dataFabricacao)}</dd>
+              </div>
+              <div>
+                <dt>Validade</dt>
+                <dd>{formatDate(lote.dataValidade)}</dd>
+              </div>
+              <div>
+                <dt>Registro ANVISA</dt>
+                <dd>
+                  {lote.registroAnvisa || "—"}
+                  {lote.anvisaVencida && (
+                    <>
+                      {" "}
+                      <span className={`${styles.tag} ${styles.tagVermelha}`}>Vencido</span>
+                    </>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Entradas</dt>
+                <dd>
+                  {formatarQuantidade(soma(entradas))} {lote.unidade}
+                </dd>
+              </div>
+              <div>
+                <dt>Saídas</dt>
+                <dd>
+                  {formatarQuantidade(soma(saidas))} {lote.unidade}
+                </dd>
+              </div>
+              <div>
+                <dt>Saldo atual</dt>
+                <dd>
+                  {formatarQuantidade(rastreio.saldoAtual)} {lote.unidade}
+                </dd>
+              </div>
+            </dl>
+            {lote.observacaoQualidade && (
+              <p className={styles.dica} style={{ marginTop: 12 }}>
+                Observação da qualidade: {lote.observacaoQualidade}
+              </p>
+            )}
           </div>
 
-          {rastreio.destinos && rastreio.destinos.length > 0 && (
-            <div>
-              <strong>Destinos expedidos:</strong>{" "}
-              {rastreio.destinos.join(", ")}
+          <div className={styles.card}>
+            <div className={styles.cardTitulo}>
+              <h2>Destinos expedidos</h2>
             </div>
-          )}
-
-          {rastreio.movimentacoes && rastreio.movimentacoes.length > 0 && (
-            <div>
-              <strong>Histórico de movimentações</strong>
-              <ul style={{ margin: "6px 0 0", paddingLeft: 18 }}>
-                {rastreio.movimentacoes.map((m) => (
-                  <li key={m.id}>
-                    [{formatarDataHora(m.dataHora)}] {m.tipo} — {m.quantidade}{" "}
-                    ({m.usuario})
-                    {m.origemDestino ? ` • ${m.origemDestino}` : ""}
-                  </li>
+            {rastreio.destinos.length === 0 ? (
+              <p className={styles.dica}>Este lote ainda não foi expedido.</p>
+            ) : (
+              <div className={styles.acoes}>
+                {rastreio.destinos.map((d) => (
+                  <span key={d} className={`${styles.tag} ${styles.tagAzul}`}>
+                    {d}
+                  </span>
                 ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      ) : (
-        <p style={{ opacity: 0.75 }}>
-          Digite um código de lote para consultar a rastreabilidade.
-        </p>
+              </div>
+            )}
+          </div>
+
+          <div className={styles.tabelaContainer}>
+            <table className={styles.tabela}>
+              <thead>
+                <tr>
+                  <th>Data e hora</th>
+                  <th>Tipo</th>
+                  <th className={styles.numero}>Quantidade</th>
+                  <th>Origem / destino</th>
+                  <th>Usuário</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rastreio.movimentacoes.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className={styles.vazio}>
+                      Nenhuma movimentação de estoque neste lote.
+                    </td>
+                  </tr>
+                ) : (
+                  rastreio.movimentacoes.map((m) => (
+                    <tr key={m.id}>
+                      <td>{formatarDataHora(m.dataHora)}</td>
+                      <td>
+                        <span className={`${styles.tag} ${m.tipo === "ENTRADA" ? styles.tagVerde : styles.tagAzul}`}>
+                          {m.tipo === "ENTRADA" ? "Entrada" : m.expedicaoId ? "Expedição" : "Saída"}
+                        </span>
+                      </td>
+                      <td className={styles.numero}>
+                        {m.tipo === "SAIDA" ? "−" : "+"}
+                        {formatarQuantidade(m.quantidade)} {lote.unidade}
+                      </td>
+                      <td>{m.origemDestino || "—"}</td>
+                      <td>{m.usuario}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </section>
+  );
+}
+
+// useSearchParams lê a URL, que só existe em tempo de execução: precisa de Suspense.
+export default function RastreabilidadeLotePage() {
+  return (
+    <Suspense fallback={<p style={{ padding: 24 }}>Carregando...</p>}>
+      <RastreabilidadeConteudo />
+    </Suspense>
   );
 }

@@ -131,11 +131,20 @@ export const ShippingIcon = (p: IconProps) => (
   </Svg>
 );
 
+export const LotsIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <rect x="3" y="4" width="18" height="5" rx="1.5" />
+    <rect x="3" y="11" width="18" height="5" rx="1.5" />
+    <path d="M7 6.5h4M7 13.5h4M5 18v2h14v-2" />
+  </Svg>
+);
+
 export const navIcons: Record<IconName, (p: IconProps) => ReactElement> = {
   dashboard: DashboardIcon,
   notifications: BellIcon,
   rawMaterial: RawMaterialIcon,
   productionOrder: ProductionOrderIcon,
+  lots: LotsIcon,
   traceability: TraceabilityIcon,
   machines: MachinesIcon,
   shipping: ShippingIcon,

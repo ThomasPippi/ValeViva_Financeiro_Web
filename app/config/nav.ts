@@ -3,6 +3,7 @@ export type IconName =
   | "notifications"
   | "rawMaterial"
   | "productionOrder"
+  | "lots"
   | "traceability"
   | "machines"
   | "shipping"
@@ -68,6 +69,7 @@ export const navSections: NavSection[] = [
           { label: "Confirmar materiais", href: "/ordens/confirmar-materiais" },
         ],
       },
+      { label: "Lotes", href: "/lotes", icon: "lots" },
       { label: "Máquinas", href: "/maquinas", icon: "machines" },
       {
         label: "Rastreabilidade",
