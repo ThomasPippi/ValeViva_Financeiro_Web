@@ -4,6 +4,18 @@ const nextConfig: NextConfig = {
   /* config options here */
   // Esconde o indicador "N" do Next (e o badge de insights) no modo dev.
   devIndicators: false,
+  // A tela antiga de OP (/ordem-producao) foi substituída pelas telas de /ordens
+  async redirects() {
+    return [
+      {
+        source: "/ordem-producao",
+        has: [{ type: "query", key: "view", value: "nova" }],
+        destination: "/ordens/nova",
+        permanent: false,
+      },
+      { source: "/ordem-producao", destination: "/ordens", permanent: false },
+    ];
+  },
   // Repassa /backend/... para a API Spring (evita erro de CORS no navegador)
   async rewrites() {
     return [

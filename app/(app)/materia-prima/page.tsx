@@ -57,8 +57,8 @@ export default function CadastroInsumosPage() {
   const [salvando, setSalvando] = useState(false);
   const [erroForm, setErroForm] = useState<string | null>(null);
 
-  const carregar = useCallback(async () => {
-    setLoading(true);
+  /** Busca os dados; só altera o estado depois da resposta (seguro dentro de useEffect). */
+  const buscar = useCallback(async () => {
     try {
       const dados = await listarProdutos().catch(() => []);
       setProdutos(dados);
@@ -67,9 +67,15 @@ export default function CadastroInsumosPage() {
     }
   }, []);
 
+  /** Recarga manual: mostra o indicador de carregamento antes de buscar. */
+  const carregar = useCallback(async () => {
+    setLoading(true);
+    await buscar();
+  }, [buscar]);
+
   useEffect(() => {
-    carregar();
-  }, [carregar]);
+    void buscar();
+  }, [buscar]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();

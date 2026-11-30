@@ -77,8 +77,8 @@ export default function LotesQualidadePage() {
   const [rastreio, setRastreio] = useState<RastreabilidadeLote | null>(null);
   const [buscandoRastreio, setBuscandoRastreio] = useState(false);
 
-  const carregarLotes = useCallback(async () => {
-    setLoading(true);
+  /** Busca os dados; só altera o estado depois da resposta (seguro dentro de useEffect). */
+  const buscarLotes = useCallback(async () => {
     try {
       const dados = await listarSaldosEstoque().catch(() => []);
       setLotes(dados);
@@ -87,9 +87,15 @@ export default function LotesQualidadePage() {
     }
   }, []);
 
+  /** Recarga manual: mostra o indicador de carregamento antes de buscar. */
+  const carregarLotes = useCallback(async () => {
+    setLoading(true);
+    await buscarLotes();
+  }, [buscarLotes]);
+
   useEffect(() => {
-    carregarLotes();
-  }, [carregarLotes]);
+    void buscarLotes();
+  }, [buscarLotes]);
 
   async function handleQualidade(
     codigoLote: string,

@@ -116,12 +116,12 @@ export default function DashboardView() {
     {
       label: "Ordens em andamento",
       value: numero(dados?.ordens, ordensAbertas.length),
-      href: "/ordem-producao",
+      href: "/ordens",
     },
     {
       label: "Ordens atrasadas",
       value: numero(dados?.ordens, qtdOrdensAtrasadas),
-      href: "/ordem-producao",
+      href: "/ordens",
       tone: qtdOrdensAtrasadas > 0 ? "danger" : undefined,
     },
     {
@@ -170,7 +170,7 @@ export default function DashboardView() {
         <section className={styles.panel}>
           <header className={styles.panelHeader}>
             <h2>Próximas ordens de produção</h2>
-            <Link href="/ordem-producao">Ver todas</Link>
+            <Link href="/ordens">Ver todas</Link>
           </header>
           <Lista
             carregando={carregando}
@@ -230,9 +230,9 @@ export default function DashboardView() {
       </div>
 
       <section className={styles.shortcuts} aria-label="Atalhos">
-        <Link href="/ordem-producao?view=nova" className={styles.shortcut}>
+        <Link href="/ordens/nova" className={styles.shortcut}>
           <strong>Nova ordem de produção</strong>
-          <span>Emitir uma OP e verificar a necessidade de materiais</span>
+          <span>Emitir uma OP e ver a prévia de materiais pela BOM</span>
         </Link>
         <Link href="/pedidos-compra/novo" className={styles.shortcut}>
           <strong>Novo pedido de compra</strong>

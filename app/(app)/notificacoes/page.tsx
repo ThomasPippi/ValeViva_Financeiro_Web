@@ -63,11 +63,12 @@ function NotificacoesConteudo() {
   const [marcandoId, setMarcandoId] = useState<number | null>(null);
 
   function alternarFiltro(novoFiltro: "todas" | "nao-lidas") {
+    if (novoFiltro !== filtro) setLoading(true);
     router.replace(`/notificacoes?filtro=${novoFiltro}`, { scroll: false });
   }
 
-  const carregar = useCallback(async () => {
-    setLoading(true);
+  /** Busca os dados; só altera o estado depois da resposta (seguro dentro de useEffect). */
+  const buscar = useCallback(async () => {
     try {
       const dados = await buscarNotificacoes(filtro).catch(() => []);
       setNotificacoes(dados);
@@ -76,9 +77,15 @@ function NotificacoesConteudo() {
     }
   }, [filtro]);
 
+  /** Recarga manual: mostra o indicador de carregamento antes de buscar. */
+  const carregar = useCallback(async () => {
+    setLoading(true);
+    await buscar();
+  }, [buscar]);
+
   useEffect(() => {
-    carregar();
-  }, [carregar]);
+    void buscar();
+  }, [buscar]);
 
   async function handleMarcarLida(id: number) {
     setMarcandoId(id);

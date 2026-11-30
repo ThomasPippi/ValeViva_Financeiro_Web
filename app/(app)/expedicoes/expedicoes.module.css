@@ -1,0 +1,224 @@
+/*
+ * Estilos da página de expedições (layout original do Gustavo, src/frontend/expedicoes.html).
+ * A sidebar e a topbar saíram porque o AppShell já fornece as duas; as cores fixas
+ * viraram variáveis do tema (globals.css) para funcionar também no modo escuro.
+ */
+
+.page {
+  min-width: 0;
+}
+
+/* CABEÇALHO DA PÁGINA */
+.pageHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 30px;
+}
+
+.pageHeader h1 {
+  font-size: 28px;
+  font-weight: bold;
+  margin-bottom: 8px;
+}
+
+.pageHeader p {
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+/* Botão principal */
+.btn {
+  background-color: var(--accent);
+  color: var(--accent-contrast);
+  border: none;
+  padding: 13px 20px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+  transition: 0.3s;
+}
+
+.btn:hover {
+  filter: brightness(0.9);
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Botão secundário (cancelar) */
+.btnSecundario {
+  background-color: transparent;
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  padding: 12px 18px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+/* FORMULÁRIO DE NOVA EXPEDIÇÃO */
+.form {
+  background-color: var(--surface);
+  padding: 23px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  margin-bottom: 30px;
+  display: grid;
+  grid-template-columns: 2fr 1fr 2fr;
+  gap: 16px;
+  align-items: end;
+}
+
+.form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.form input,
+.form select {
+  padding: 12px 15px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: none;
+  background-color: var(--surface);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.form input:focus,
+.form select:focus {
+  border-color: var(--accent);
+}
+
+.formAcoes {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.erro {
+  grid-column: 1 / -1;
+  color: var(--danger);
+  background-color: var(--danger-soft);
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.aviso {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* CARDS DE RESUMO */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+  margin-bottom: 30px;
+}
+
+/* Aparência individual dos cards */
+.card {
+  background-color: var(--surface);
+  padding: 23px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+}
+
+.card p {
+  color: var(--text-muted);
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+
+.card h2 {
+  color: var(--accent);
+  font-size: 29px;
+  font-weight: bold;
+}
+
+/* TABELA DE EXPEDIÇÕES */
+.tableContainer {
+  background-color: var(--surface);
+  padding: 23px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  overflow-x: auto;
+}
+
+/* Cabeçalho da tabela */
+.tableHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 22px;
+}
+
+.tableHeader h2 {
+  font-size: 19px;
+  font-weight: bold;
+}
+
+/* Estrutura da tabela */
+.tabela {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  min-width: 650px;
+}
+
+/* Células da tabela */
+.tabela th,
+.tabela td {
+  padding: 16px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 14px;
+}
+
+/* Títulos das colunas */
+.tabela th {
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: normal;
+}
+
+/* Efeito ao passar o mouse nas linhas */
+.tabela tbody tr:hover {
+  background-color: var(--surface-2);
+}
+
+.vazio {
+  color: var(--text-muted);
+  text-align: center;
+}
+
+/* RODAPÉ */
+.footer {
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12px;
+  margin-top: 25px;
+}
+
+/* RESPONSIVIDADE PARA CELULARES */
+@media (max-width: 800px) {
+  .cards,
+  .form {
+    grid-template-columns: 1fr;
+  }
+
+  .pageHeader {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 15px;
+  }
+}
