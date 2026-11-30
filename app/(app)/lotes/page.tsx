@@ -1,435 +1,647 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import styles from "@/app/styles/paginas.module.css";
+import { mensagemDeErro } from "@/app/lib/api";
+import { formatDate } from "@/app/lib/format";
+import { buscarProdutos, type Produto } from "@/app/lib/produtos";
+import { listarOrdensProducao, type OrdemProducao } from "@/app/lib/ordens";
 import {
-  consultarRastreabilidadeLote,
-  listarSaldosEstoque,
-  type RastreabilidadeLote,
-  type SaldoEstoqueItem,
+  STATUS_QUALIDADE,
+  atualizarLote,
+  atualizarQualidadeLote,
+  buscarLotes,
+  cadastrarLote,
+  excluirLote,
+  nomesStatusQualidade,
+  registrarEntradaLote,
+  type Lote,
   type StatusQualidade,
-} from "../../lib/estoque";
+} from "@/app/lib/lotes";
+import { QualidadeTag, ValidadeTag, formatarQuantidade } from "./_components/StatusLote";
 
-// "/backend" é redirecionado para a API Spring no next.config.ts (evita erro de CORS)
-// TODO: endpoints de lote (qualidade) ainda não existem no backend
-const API_BASE_URL = "/backend";
+const hoje = () => new Date().toISOString().slice(0, 10);
 
-async function atualizarQualidadeLote(
-  codigoLote: string,
-  statusQualidade: Extract<StatusQualidade, "APROVADO" | "REPROVADO">,
-  observacao?: string
-): Promise<void> {
-  const encoded = encodeURIComponent(codigoLote);
-  const body = JSON.stringify({
-    statusQualidade,
-    status: statusQualidade,
-    observacao: observacao?.trim() || undefined,
-  });
-
-  let res = await fetch(`${API_BASE_URL}/lotes/${encoded}/qualidade`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body,
-  });
-
-  if (res.status === 405 || res.status === 404) {
-    res = await fetch(`${API_BASE_URL}/lotes/${encoded}/qualidade`, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body,
-    });
-  }
-
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
-  }
+/** Sugestão de código: L + data de fabricação + código do produto (ex.: L20261130-PA001). */
+function sugerirCodigo(fabricacao: string, produto?: Produto) {
+  const data = (fabricacao || hoje()).replaceAll("-", "");
+  return produto?.codigo ? `L${data}-${produto.codigo}` : `L${data}`;
 }
 
-function formatarData(valor?: string | null): string {
-  if (!valor) return "—";
-  const d = new Date(`${valor.slice(0, 10)}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return valor;
-  return d.toLocaleDateString("pt-BR");
-}
+type Modal = { tipo: "qualidade" | "entrada"; lote: Lote } | null;
 
-function formatarDataHora(valor?: string | null): string {
-  if (!valor) return "—";
-  const d = new Date(valor);
-  if (Number.isNaN(d.getTime())) return valor;
-  return d.toLocaleString("pt-BR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
+function LotesConteudo() {
+  const searchParams = useSearchParams();
 
-export default function LotesQualidadePage() {
-  const [lotes, setLotes] = useState<SaldoEstoqueItem[]>([]);
+  const [lotes, setLotes] = useState<Lote[]>([]);
+  const [produtos, setProdutos] = useState<Produto[]>([]);
+  const [ordens, setOrdens] = useState<OrdemProducao[]>([]);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState("");
+
   const [busca, setBusca] = useState("");
-  const [observacao, setObservacao] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [atualizandoCodigo, setAtualizandoCodigo] = useState<string | null>(
-    null
-  );
+  const [filtroStatus, setFiltroStatus] = useState<StatusQualidade | "TODOS">("TODOS");
 
-  const [codigoRastreio, setCodigoRastreio] = useState("");
-  const [rastreio, setRastreio] = useState<RastreabilidadeLote | null>(null);
-  const [buscandoRastreio, setBuscandoRastreio] = useState(false);
+  // formulário de cadastro/edição (editando null = cadastrando um novo)
+  const [mostrarForm, setMostrarForm] = useState(false);
+  const [editando, setEditando] = useState<Lote | null>(null);
+  const [codigo, setCodigo] = useState("");
+  const [produtoId, setProdutoId] = useState("");
+  const [ordemId, setOrdemId] = useState("");
+  const [fabricacao, setFabricacao] = useState(hoje());
+  const [validade, setValidade] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const [erroForm, setErroForm] = useState("");
 
-  /** Busca os dados; só altera o estado depois da resposta (seguro dentro de useEffect). */
-  const buscarLotes = useCallback(async () => {
-    try {
-      const dados = await listarSaldosEstoque().catch(() => []);
-      setLotes(dados);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const [modal, setModal] = useState<Modal>(null);
+  const [excluindo, setExcluindo] = useState<string | null>(null);
 
-  /** Recarga manual: mostra o indicador de carregamento antes de buscar. */
-  const carregarLotes = useCallback(async () => {
-    setLoading(true);
-    await buscarLotes();
-  }, [buscarLotes]);
+  function carregarLotes() {
+    return buscarLotes()
+      .then((lista) => {
+        setLotes(lista);
+        setErro("");
+      })
+      .catch((e) => setErro(mensagemDeErro(e, "Não foi possível carregar os lotes.")));
+  }
+
+  // Vindo da OP ("Registrar lote"): /lotes?novo=1&ordem=12 abre o form já preenchido
+  const novoParam = searchParams.get("novo");
+  const ordemParam = searchParams.get("ordem");
 
   useEffect(() => {
-    void buscarLotes();
-  }, [buscarLotes]);
+    Promise.all([
+      carregarLotes(),
+      buscarProdutos().catch(() => [] as Produto[]),
+      listarOrdensProducao().catch(() => [] as OrdemProducao[]),
+    ])
+      .then(([, listaProdutos, listaOrdens]) => {
+        setProdutos(listaProdutos);
+        setOrdens(listaOrdens);
+        if (novoParam === "1") {
+          const ordem = listaOrdens.find((o) => String(o.id) === ordemParam);
+          const produto = listaProdutos.find((p) => p.id === ordem?.produtoId);
+          setProdutoId(ordem?.produtoId ? String(ordem.produtoId) : "");
+          setOrdemId(ordem ? String(ordem.id) : "");
+          setCodigo(sugerirCodigo(hoje(), produto));
+          setMostrarForm(true);
+        }
+      })
+      .finally(() => setCarregando(false));
+  }, [novoParam, ordemParam]);
 
-  async function handleQualidade(
-    codigoLote: string,
-    novoStatus: Extract<StatusQualidade, "APROVADO" | "REPROVADO">
-  ) {
-    setAtualizandoCodigo(codigoLote);
-    try {
-      await atualizarQualidadeLote(codigoLote, novoStatus, observacao);
-      setLotes((prev) =>
-        prev.map((item) =>
-          item.codigoLote === codigoLote
-            ? { ...item, statusQualidade: novoStatus }
-            : item
-        )
-      );
-      if (rastreio?.codigoLote === codigoLote) {
-        setRastreio((prev) =>
-          prev ? { ...prev, statusQualidade: novoStatus } : prev
-        );
-      }
-    } catch {
-      // Silenciado sem banner de erro
-    } finally {
-      setAtualizandoCodigo(null);
+  function limparFormulario() {
+    setEditando(null);
+    setCodigo("");
+    setProdutoId("");
+    setOrdemId("");
+    setFabricacao(hoje());
+    setValidade("");
+    setErroForm("");
+  }
+
+  function fecharFormulario() {
+    limparFormulario();
+    setMostrarForm(false);
+  }
+
+  function abrirEdicao(lote: Lote) {
+    setEditando(lote);
+    setCodigo(lote.codigo);
+    setProdutoId(String(lote.produtoId));
+    setOrdemId(lote.ordemOrigemId ? String(lote.ordemOrigemId) : "");
+    setFabricacao(lote.dataFabricacao);
+    setValidade(lote.dataValidade);
+    setErroForm("");
+    setMostrarForm(true);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function trocarProduto(id: string) {
+    setProdutoId(id);
+    // a OP de origem tem que produzir o mesmo produto
+    if (ordemId && !ordens.some((o) => String(o.id) === ordemId && String(o.produtoId) === id)) {
+      setOrdemId("");
     }
   }
 
-  async function handleRastrear(e: FormEvent) {
+  async function salvar(e: React.FormEvent) {
     e.preventDefault();
-    if (!codigoRastreio.trim()) return;
-    setBuscandoRastreio(true);
-    try {
-      const dados = await consultarRastreabilidadeLote(codigoRastreio.trim());
-      setRastreio(dados);
-    } catch {
-      setRastreio(null);
-    } finally {
-      setBuscandoRastreio(false);
+    if (!codigo.trim() || !produtoId || !fabricacao || !validade) {
+      setErroForm("Preencha código, produto, fabricação e validade.");
+      return;
     }
+    if (validade < fabricacao) {
+      setErroForm("A validade não pode ser anterior à fabricação.");
+      return;
+    }
+
+    setSalvando(true);
+    setErroForm("");
+    const dados = {
+      codigo: codigo.trim(),
+      produtoId: Number(produtoId),
+      ordemOrigemId: ordemId ? Number(ordemId) : null,
+      dataFabricacao: fabricacao,
+      dataValidade: validade,
+    };
+
+    try {
+      if (editando) {
+        await atualizarLote(editando.codigo, dados);
+        setAviso(`Lote ${dados.codigo} atualizado.`);
+      } else {
+        await cadastrarLote(dados);
+        setAviso(`Lote ${dados.codigo} cadastrado em quarentena. Registre a entrada de estoque e a inspeção de qualidade.`);
+      }
+      fecharFormulario();
+      await carregarLotes();
+    } catch (e) {
+      setErroForm(mensagemDeErro(e, "Não foi possível salvar o lote."));
+    }
+    setSalvando(false);
   }
 
-  async function abrirRastreioDoLote(codigoLote: string) {
-    setCodigoRastreio(codigoLote);
-    setBuscandoRastreio(true);
-    try {
-      const dados = await consultarRastreabilidadeLote(codigoLote);
-      setRastreio(dados);
-    } catch {
-      setRastreio(null);
-    } finally {
-      setBuscandoRastreio(false);
+  async function excluir(lote: Lote) {
+    if (!window.confirm(`Excluir o lote ${lote.codigo}?\n\nSó é possível excluir lotes sem movimentações de estoque.`)) {
+      return;
     }
+    setExcluindo(lote.codigo);
+    setErro("");
+    setAviso("");
+    try {
+      await excluirLote(lote.codigo);
+      if (editando?.id === lote.id) fecharFormulario();
+      setAviso(`Lote ${lote.codigo} excluído.`);
+      await carregarLotes();
+    } catch (e) {
+      setErro(mensagemDeErro(e, "Não foi possível excluir o lote."));
+    }
+    setExcluindo(null);
   }
+
+  /** Substitui na lista o lote que voltou dos modais. */
+  function aplicarAtualizacao(atualizado: Lote, mensagem: string) {
+    setLotes((lista) => lista.map((l) => (l.id === atualizado.id ? atualizado : l)));
+    setModal(null);
+    setErro("");
+    setAviso(mensagem);
+  }
+
+  const produtoSelecionado = produtos.find((p) => String(p.id) === produtoId);
+  const ordensDoProduto = ordens.filter((o) => String(o.produtoId) === produtoId);
+  // depois de movimentado, o lote fica preso ao produto (o backend também bloqueia)
+  const produtoTravado = !!editando && editando.saldoAtual > 0;
 
   const termo = busca.trim().toLowerCase();
-  const lotesFiltrados = lotes.filter((item) => {
+  const lotesFiltrados = lotes.filter((l) => {
+    if (filtroStatus !== "TODOS" && l.statusQualidade !== filtroStatus) return false;
     if (!termo) return true;
-    return (
-      item.codigoLote.toLowerCase().includes(termo) ||
-      (item.codigoProduto ?? "").toLowerCase().includes(termo) ||
-      (item.descricaoProduto ?? "").toLowerCase().includes(termo) ||
-      (item.statusQualidade ?? "").toLowerCase().includes(termo)
+    return [l.codigo, l.produtoCodigo, l.produtoNome, l.ordemOrigemId ? `op-${l.ordemOrigemId}` : ""].some((t) =>
+      (t ?? "").toLowerCase().includes(termo),
     );
   });
 
+  const contagem = (s: StatusQualidade) => lotes.filter((l) => l.statusQualidade === s).length;
+
   return (
-    <section style={{ padding: 24, maxWidth: 1180, margin: "0 auto" }}>
-      <header
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: 12,
-          marginBottom: 20,
-          flexWrap: "wrap",
-        }}
-      >
+    <section className={styles.pagina}>
+      <div className={styles.cabecalho}>
         <div>
-          <h1 style={{ margin: 0, fontSize: 24 }}>Qualidade de lotes</h1>
-          <p style={{ margin: "4px 0 0", opacity: 0.75, fontSize: 14 }}>
-            Aprovação ou reprovação de qualidade e rastreabilidade por lote
-            (RN06 / RN07)
+          <h1 className={styles.titulo}>Lotes</h1>
+          <p className={styles.subtitulo}>
+            Cadastro, entrada de estoque, inspeção de qualidade (RN06) e rastreabilidade (RN07)
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={carregarLotes}
-          disabled={loading}
-          style={{
-            padding: "8px 14px",
-            borderRadius: 8,
-            border: "1px solid currentColor",
-            background: "transparent",
-            cursor: "pointer",
-          }}
-        >
-          {loading ? "Atualizando..." : "Atualizar lotes"}
-        </button>
-      </header>
-
-      <div
-        style={{
-          display: "flex",
-          gap: 10,
-          marginBottom: 16,
-          flexWrap: "wrap",
-        }}
-      >
-        <input
-          type="search"
-          placeholder="Buscar por lote, produto ou qualidade..."
-          value={busca}
-          onChange={(e) => setBusca(e.target.value)}
-          style={{
-            padding: "8px 12px",
-            borderRadius: 8,
-            border: "1px solid rgba(128, 128, 128, 0.35)",
-            background: "transparent",
-            color: "inherit",
-            minWidth: 260,
-          }}
-        />
-        <input
-          type="text"
-          placeholder="Observação da inspeção (opcional)"
-          value={observacao}
-          onChange={(e) => setObservacao(e.target.value)}
-          style={{
-            padding: "8px 12px",
-            borderRadius: 8,
-            border: "1px solid rgba(128, 128, 128, 0.35)",
-            background: "transparent",
-            color: "inherit",
-            minWidth: 280,
-          }}
-        />
-      </div>
-
-      {loading ? (
-        <p>Carregando lotes...</p>
-      ) : lotesFiltrados.length === 0 ? (
-        <p style={{ opacity: 0.75 }}>Nenhum lote encontrado.</p>
-      ) : (
-        <div style={{ overflowX: "auto", marginBottom: 28 }}>
-          <table
-            style={{
-              width: "100%",
-              borderCollapse: "collapse",
-              fontSize: 14,
-            }}
-          >
-            <thead>
-              <tr
-                style={{
-                  borderBottom: "1px solid rgba(128, 128, 128, 0.3)",
-                  textAlign: "left",
-                }}
-              >
-                <th style={{ padding: "10px 8px" }}>Código do lote</th>
-                <th style={{ padding: "10px 8px" }}>Produto</th>
-                <th style={{ padding: "10px 8px" }}>Quantidade</th>
-                <th style={{ padding: "10px 8px" }}>Validade</th>
-                <th style={{ padding: "10px 8px" }}>Qualidade</th>
-                <th style={{ padding: "10px 8px" }}>Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {lotesFiltrados.map((item, idx) => {
-                const emAndamento = atualizandoCodigo === item.codigoLote;
-                return (
-                  <tr
-                    key={item.id ?? `${item.codigoLote}-${idx}`}
-                    style={{
-                      borderBottom: "1px solid rgba(128, 128, 128, 0.15)",
-                    }}
-                  >
-                    <td style={{ padding: "10px 8px", fontWeight: 600 }}>
-                      {item.codigoLote}
-                    </td>
-                    <td style={{ padding: "10px 8px" }}>
-                      {item.codigoProduto
-                        ? `${item.codigoProduto} — ${item.descricaoProduto ?? ""}`
-                        : item.descricaoProduto ?? "—"}
-                    </td>
-                    <td style={{ padding: "10px 8px" }}>
-                      {item.quantidade} {item.unidade ?? ""}
-                    </td>
-                    <td style={{ padding: "10px 8px" }}>
-                      {formatarData(item.validade)}
-                    </td>
-                    <td style={{ padding: "10px 8px", fontWeight: 600 }}>
-                      {item.statusQualidade ?? "PENDENTE"}
-                    </td>
-                    <td
-                      style={{
-                        padding: "10px 8px",
-                        display: "flex",
-                        gap: 6,
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <button
-                        type="button"
-                        disabled={emAndamento}
-                        onClick={() =>
-                          handleQualidade(item.codigoLote, "APROVADO")
-                        }
-                        style={{
-                          padding: "6px 10px",
-                          borderRadius: 6,
-                          border: "1px solid #16a34a",
-                          color: "#16a34a",
-                          background: "transparent",
-                          cursor: "pointer",
-                          fontSize: 12,
-                        }}
-                      >
-                        Aprovar
-                      </button>
-                      <button
-                        type="button"
-                        disabled={emAndamento}
-                        onClick={() =>
-                          handleQualidade(item.codigoLote, "REPROVADO")
-                        }
-                        style={{
-                          padding: "6px 10px",
-                          borderRadius: 6,
-                          border: "1px solid #ef4444",
-                          color: "#ef4444",
-                          background: "transparent",
-                          cursor: "pointer",
-                          fontSize: 12,
-                        }}
-                      >
-                        Reprovar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => abrirRastreioDoLote(item.codigoLote)}
-                        style={{
-                          padding: "6px 10px",
-                          borderRadius: 6,
-                          border: "1px solid currentColor",
-                          background: "transparent",
-                          cursor: "pointer",
-                          fontSize: 12,
-                        }}
-                      >
-                        Rastreabilidade
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Bloco de rastreabilidade do lote */}
-      <div
-        style={{
-          padding: 16,
-          borderRadius: 12,
-          border: "1px solid rgba(128, 128, 128, 0.25)",
-        }}
-      >
-        <h2 style={{ margin: "0 0 12px", fontSize: 18 }}>
-          Rastreabilidade do lote
-        </h2>
-
-        <form
-          onSubmit={handleRastrear}
-          style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}
-        >
-          <input
-            type="text"
-            placeholder="Código do lote"
-            value={codigoRastreio}
-            onChange={(e) => setCodigoRastreio(e.target.value)}
-            style={{
-              padding: "8px 12px",
-              borderRadius: 8,
-              border: "1px solid rgba(128, 128, 128, 0.35)",
-              background: "transparent",
-              color: "inherit",
-              minWidth: 240,
-            }}
-          />
+        {!mostrarForm && (
           <button
-            type="submit"
-            disabled={buscandoRastreio}
-            style={{
-              padding: "8px 14px",
-              borderRadius: 8,
-              border: "1px solid currentColor",
-              background: "transparent",
-              cursor: "pointer",
+            className={styles.botao}
+            onClick={() => {
+              limparFormulario();
+              setMostrarForm(true);
             }}
           >
-            {buscandoRastreio ? "Consultando..." : "Consultar lote"}
+            + Novo lote
           </button>
-        </form>
-
-        {rastreio && (
-          <div style={{ display: "grid", gap: 8, fontSize: 14 }}>
-            <div>
-              <strong>Lote:</strong> {rastreio.codigoLote} |{" "}
-              <strong>Ordem de origem:</strong> {rastreio.ordemOrigem ?? "—"} |{" "}
-              <strong>Qualidade:</strong> {rastreio.statusQualidade ?? "—"} |{" "}
-              <strong>Validade:</strong> {formatarData(rastreio.validade)}
-            </div>
-            {rastreio.destinos && rastreio.destinos.length > 0 && (
-              <div>
-                <strong>Destinos expedidos:</strong>{" "}
-                {rastreio.destinos.join(", ")}
-              </div>
-            )}
-            {rastreio.movimentacoes && rastreio.movimentacoes.length > 0 && (
-              <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>
-                {rastreio.movimentacoes.map((m) => (
-                  <li key={m.id}>
-                    [{formatarDataHora(m.dataHora)}] {m.tipo} — {m.quantidade}{" "}
-                    ({m.usuario})
-                    {m.origemDestino ? ` • ${m.origemDestino}` : ""}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
         )}
       </div>
+
+      {mostrarForm && (
+        <form className={styles.card} onSubmit={salvar}>
+          <h2 className={styles.modalTitulo}>{editando ? `Editar lote ${editando.codigo}` : "Novo lote"}</h2>
+
+          {erroForm && <p className={styles.erro} style={{ marginBottom: 12 }}>{erroForm}</p>}
+
+          <div className={styles.formulario}>
+            <label className={styles.campo}>
+              Produto *
+              <select
+                className={styles.select}
+                value={produtoId}
+                onChange={(e) => trocarProduto(e.target.value)}
+                disabled={produtoTravado}
+              >
+                <option value="">Selecione...</option>
+                {produtos.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.codigo} - {p.nome}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className={styles.campo}>
+              Código do lote *
+              <div style={{ display: "flex", gap: 6 }}>
+                <input
+                  className={styles.input}
+                  value={codigo}
+                  maxLength={100}
+                  onChange={(e) => setCodigo(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className={styles.botaoPequeno}
+                  onClick={() => setCodigo(sugerirCodigo(fabricacao, produtoSelecionado))}
+                  title="Gera um código a partir da data de fabricação e do produto"
+                >
+                  Gerar
+                </button>
+              </div>
+            </label>
+
+            <label className={`${styles.campo} ${styles.campoInteiro}`}>
+              Ordem de produção de origem
+              <select
+                className={styles.select}
+                value={ordemId}
+                onChange={(e) => setOrdemId(e.target.value)}
+                disabled={!produtoId}
+              >
+                <option value="">
+                  {produtoId ? "Nenhuma (compra ou entrada avulsa)" : "Escolha o produto primeiro"}
+                </option>
+                {ordensDoProduto.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    OP-{o.id} · {o.quantidade} un · {o.status}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className={styles.campo}>
+              Data de fabricação *
+              <input
+                className={styles.input}
+                type="date"
+                value={fabricacao}
+                onChange={(e) => setFabricacao(e.target.value)}
+              />
+            </label>
+
+            <label className={styles.campo}>
+              Data de validade *
+              <input
+                className={styles.input}
+                type="date"
+                min={fabricacao}
+                value={validade}
+                onChange={(e) => setValidade(e.target.value)}
+              />
+            </label>
+          </div>
+
+          <p className={styles.dica} style={{ marginTop: 12 }}>
+            {editando
+              ? produtoTravado
+                ? "O produto não pode ser trocado: o lote já tem estoque."
+                : "Qualidade e estoque são alterados pelas ações da tabela."
+              : "O lote começa em quarentena e só pode ser expedido depois de aprovado pela qualidade."}
+          </p>
+
+          <div className={styles.rodapeForm}>
+            <button type="button" className={styles.botaoSecundario} onClick={fecharFormulario}>
+              Cancelar
+            </button>
+            <button type="submit" className={styles.botao} disabled={salvando}>
+              {salvando ? "Salvando..." : "Salvar"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      <div className={styles.filtros}>
+        <input
+          className={`${styles.input} ${styles.campoBusca}`}
+          type="search"
+          placeholder="Buscar por lote, produto ou OP..."
+          value={busca}
+          onChange={(e) => setBusca(e.target.value)}
+        />
+        <select
+          className={styles.select}
+          style={{ width: "auto" }}
+          value={filtroStatus}
+          onChange={(e) => setFiltroStatus(e.target.value as StatusQualidade | "TODOS")}
+        >
+          <option value="TODOS">Todas as qualidades ({lotes.length})</option>
+          {STATUS_QUALIDADE.map((s) => (
+            <option key={s} value={s}>
+              {nomesStatusQualidade[s]} ({contagem(s)})
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {erro && <p className={styles.erro}>{erro}</p>}
+      {aviso && <p className={styles.sucesso}>{aviso}</p>}
+
+      <div className={styles.tabelaContainer}>
+        <table className={styles.tabela}>
+          <thead>
+            <tr>
+              <th>Lote</th>
+              <th>Produto</th>
+              <th>Origem</th>
+              <th>Fabricação</th>
+              <th>Validade</th>
+              <th className={styles.numero}>Saldo</th>
+              <th>Qualidade</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {carregando ? (
+              <tr>
+                <td colSpan={8} className={styles.vazio}>
+                  Carregando...
+                </td>
+              </tr>
+            ) : lotesFiltrados.length === 0 ? (
+              <tr>
+                <td colSpan={8} className={styles.vazio}>
+                  {lotes.length === 0 ? "Nenhum lote cadastrado." : "Nenhum lote encontrado com esses filtros."}
+                </td>
+              </tr>
+            ) : (
+              lotesFiltrados.map((l) => (
+                <tr key={l.id}>
+                  <td>
+                    <Link href={`/rastreabilidade?codigo=${encodeURIComponent(l.codigo)}`} className={styles.link}>
+                      {l.codigo}
+                    </Link>
+                  </td>
+                  <td>
+                    {l.produtoCodigo} - {l.produtoNome}
+                    {l.anvisaVencida && (
+                      <>
+                        {" "}
+                        <span
+                          className={`${styles.tag} ${styles.tagVermelha}`}
+                          title="Registro ANVISA do produto vencido"
+                        >
+                          ANVISA
+                        </span>
+                      </>
+                    )}
+                  </td>
+                  <td>
+                    {l.ordemOrigemId ? (
+                      <Link href={`/ordens/${l.ordemOrigemId}`} className={styles.link}>
+                        OP-{l.ordemOrigemId}
+                      </Link>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td>{formatDate(l.dataFabricacao)}</td>
+                  <td>
+                    {formatDate(l.dataValidade)} <ValidadeTag lote={l} />
+                  </td>
+                  <td className={styles.numero}>
+                    {formatarQuantidade(l.saldoAtual)} {l.unidade}
+                  </td>
+                  <td title={l.observacaoQualidade ?? undefined}>
+                    <QualidadeTag status={l.statusQualidade} />
+                  </td>
+                  <td>
+                    <div className={styles.acoesLinha}>
+                      <button className={styles.botaoPequeno} onClick={() => setModal({ tipo: "qualidade", lote: l })}>
+                        Qualidade
+                      </button>
+                      <button
+                        className={styles.botaoPequeno}
+                        onClick={() => setModal({ tipo: "entrada", lote: l })}
+                        disabled={l.statusQualidade === "REPROVADO"}
+                        title={l.statusQualidade === "REPROVADO" ? "Lote reprovado não recebe entradas" : undefined}
+                      >
+                        Entrada
+                      </button>
+                      <button className={styles.botaoPequeno} onClick={() => abrirEdicao(l)}>
+                        Editar
+                      </button>
+                      <button
+                        className={`${styles.botaoPequeno} ${styles.botaoPerigo}`}
+                        onClick={() => excluir(l)}
+                        disabled={excluindo === l.codigo}
+                      >
+                        {excluindo === l.codigo ? "Excluindo..." : "Excluir"}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      {modal?.tipo === "qualidade" && (
+        <ModalQualidade
+          lote={modal.lote}
+          onFechar={() => setModal(null)}
+          onSalvo={(l) =>
+            aplicarAtualizacao(l, `Qualidade do lote ${l.codigo}: ${nomesStatusQualidade[l.statusQualidade]}.`)
+          }
+        />
+      )}
+      {modal?.tipo === "entrada" && (
+        <ModalEntrada
+          lote={modal.lote}
+          onFechar={() => setModal(null)}
+          onSalvo={(l) =>
+            aplicarAtualizacao(
+              l,
+              `Entrada registrada. Saldo do lote ${l.codigo}: ${formatarQuantidade(l.saldoAtual)} ${l.unidade ?? ""}.`,
+            )
+          }
+        />
+      )}
     </section>
+  );
+}
+
+type PropsModal = {
+  lote: Lote;
+  onFechar: () => void;
+  onSalvo: (l: Lote) => void;
+};
+
+function ModalQualidade({ lote, onFechar, onSalvo }: PropsModal) {
+  const [status, setStatus] = useState<StatusQualidade>(lote.statusQualidade);
+  const [observacao, setObservacao] = useState(lote.observacaoQualidade ?? "");
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState("");
+
+  async function salvar(e: React.FormEvent) {
+    e.preventDefault();
+    if (status === "REPROVADO" && !observacao.trim()) {
+      setErro("Informe o motivo da reprovação.");
+      return;
+    }
+    setSalvando(true);
+    setErro("");
+    try {
+      onSalvo(await atualizarQualidadeLote(lote.codigo, status, observacao));
+    } catch (e) {
+      setErro(mensagemDeErro(e, "Não foi possível atualizar a qualidade."));
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <div className={styles.fundoModal} onClick={onFechar}>
+      <form className={styles.modal} onSubmit={salvar} onClick={(e) => e.stopPropagation()}>
+        <h2 className={styles.modalTitulo}>Inspeção de qualidade · {lote.codigo}</h2>
+        <p className={styles.dica} style={{ marginBottom: 12 }}>
+          {lote.produtoCodigo} - {lote.produtoNome} · validade {formatDate(lote.dataValidade)}
+        </p>
+
+        {erro && <p className={styles.erro} style={{ marginBottom: 12 }}>{erro}</p>}
+        {lote.vencido && (
+          <p className={styles.erro} style={{ marginBottom: 12 }}>
+            Lote vencido: não pode ser aprovado.
+          </p>
+        )}
+
+        <div className={styles.formulario}>
+          <label className={`${styles.campo} ${styles.campoInteiro}`}>
+            Resultado
+            <select
+              className={styles.select}
+              value={status}
+              onChange={(e) => setStatus(e.target.value as StatusQualidade)}
+            >
+              {STATUS_QUALIDADE.map((s) => (
+                <option key={s} value={s} disabled={s === "APROVADO" && lote.vencido}>
+                  {nomesStatusQualidade[s]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className={`${styles.campo} ${styles.campoInteiro}`}>
+            Observação {status === "REPROVADO" && "*"}
+            <textarea
+              className={styles.input}
+              rows={3}
+              maxLength={255}
+              value={observacao}
+              onChange={(e) => setObservacao(e.target.value)}
+              placeholder="Laudo, motivo da reprovação..."
+            />
+          </label>
+        </div>
+
+        <div className={styles.rodapeForm}>
+          <button type="button" className={styles.botaoSecundario} onClick={onFechar}>
+            Cancelar
+          </button>
+          <button type="submit" className={styles.botao} disabled={salvando}>
+            {salvando ? "Salvando..." : "Salvar"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+function ModalEntrada({ lote, onFechar, onSalvo }: PropsModal) {
+  const [quantidade, setQuantidade] = useState("");
+  const [origem, setOrigem] = useState(lote.ordemOrigemId ? `OP-${lote.ordemOrigemId}` : "");
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState("");
+
+  async function salvar(e: React.FormEvent) {
+    e.preventDefault();
+    const valor = Number(quantidade.replace(",", "."));
+    if (!(valor > 0)) {
+      setErro("Informe uma quantidade maior que zero.");
+      return;
+    }
+    setSalvando(true);
+    setErro("");
+    try {
+      onSalvo(await registrarEntradaLote(lote.codigo, { quantidade: valor, origemDestino: origem }));
+    } catch (e) {
+      setErro(mensagemDeErro(e, "Não foi possível registrar a entrada."));
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <div className={styles.fundoModal} onClick={onFechar}>
+      <form className={styles.modal} onSubmit={salvar} onClick={(e) => e.stopPropagation()}>
+        <h2 className={styles.modalTitulo}>Entrada de estoque · {lote.codigo}</h2>
+        <p className={styles.dica} style={{ marginBottom: 12 }}>
+          {lote.produtoCodigo} - {lote.produtoNome} · saldo atual {formatarQuantidade(lote.saldoAtual)} {lote.unidade}
+        </p>
+
+        {erro && <p className={styles.erro} style={{ marginBottom: 12 }}>{erro}</p>}
+
+        <div className={styles.formulario}>
+          <label className={styles.campo}>
+            Quantidade ({lote.unidade ?? "un"}) *
+            <input
+              className={styles.input}
+              inputMode="decimal"
+              autoFocus
+              value={quantidade}
+              onChange={(e) => setQuantidade(e.target.value)}
+            />
+          </label>
+          <label className={styles.campo}>
+            Origem
+            <input
+              className={styles.input}
+              value={origem}
+              maxLength={150}
+              placeholder="OP, nota fiscal, fornecedor..."
+              onChange={(e) => setOrigem(e.target.value)}
+            />
+          </label>
+        </div>
+
+        <div className={styles.rodapeForm}>
+          <button type="button" className={styles.botaoSecundario} onClick={onFechar}>
+            Cancelar
+          </button>
+          <button type="submit" className={styles.botao} disabled={salvando}>
+            {salvando ? "Registrando..." : "Registrar entrada"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// useSearchParams lê a URL, que só existe em tempo de execução: precisa de Suspense.
+export default function LotesPage() {
+  return (
+    <Suspense fallback={<p style={{ padding: 24 }}>Carregando...</p>}>
+      <LotesConteudo />
+    </Suspense>
   );
 }
