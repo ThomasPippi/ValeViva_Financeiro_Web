@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import styles from "@/app/styles/paginas.module.css";
 import { formatCurrency } from "@/app/lib/format";
 import { mensagemDeErro } from "@/app/lib/api";
@@ -118,7 +119,11 @@ export default function ProdutosPage() {
             {produtosFiltrados.map((produto) => (
               <tr key={produto.id}>
                 <td>{produto.codigo}</td>
-                <td>{produto.nome}</td>
+                <td>
+                  <Link href={`/produtos/${produto.id}`} className={styles.link}>
+                    {produto.nome}
+                  </Link>
+                </td>
                 <td>{nomesTipo[produto.tipo] ?? produto.tipo}</td>
                 <td>{produto.unidade}</td>
                 <td>{formatCurrency(produto.preco ?? 0)}</td>

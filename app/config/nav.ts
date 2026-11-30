@@ -4,6 +4,8 @@ export type IconName =
   | "rawMaterial"
   | "productionOrder"
   | "traceability"
+  | "machines"
+  | "shipping"
   | "products"
   | "suppliers"
   | "purchaseOrders";
@@ -58,18 +60,21 @@ export const navSections: NavSection[] = [
       },
       {
         label: "Ordem de Produção",
-        href: "/ordem-producao",
+        href: "/ordens",
         icon: "productionOrder",
         children: [
-          { label: "Ordens de produção", href: "/ordem-producao?view=lista" },
-          { label: "Nova ordem", href: "/ordem-producao?view=nova" },
+          { label: "Ordens de produção", href: "/ordens" },
+          { label: "Emitir ordem", href: "/ordens/nova" },
+          { label: "Confirmar materiais", href: "/ordens/confirmar-materiais" },
         ],
       },
+      { label: "Máquinas", href: "/maquinas", icon: "machines" },
       {
         label: "Rastreabilidade",
         href: "/rastreabilidade",
         icon: "traceability",
       },
+      { label: "Expedições", href: "/expedicoes", icon: "shipping" },
     ],
   },
   {

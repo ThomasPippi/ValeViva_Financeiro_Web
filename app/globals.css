@@ -17,6 +17,8 @@
   --danger-soft: #fbe9e7;
   --warning: #a86a00;
   --warning-soft: #fdf1d8;
+  --info: #1b6fb5;
+  --info-soft: #e3eef9;
   --shadow: 0 1px 2px rgb(16 24 20 / 0.06), 0 1px 3px rgb(16 24 20 / 0.04);
 
   --sidebar-width: 248px;
@@ -43,6 +45,8 @@
   --danger-soft: #3a1c19;
   --warning: #e5a83a;
   --warning-soft: #3a2c12;
+  --info: #6aa9e6;
+  --info-soft: #142838;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.4);
   color-scheme: dark;
 }

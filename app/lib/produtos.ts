@@ -38,6 +38,13 @@ export async function buscarProdutos(): Promise<Produto[]> {
   return dados.content;
 }
 
+// GET /produtos/{id} devolve a entidade crua (sem is_ativo, e "null" quando não
+// existe), então busca na lista, que usa o DTO completo.
+export async function buscarProduto(id: number | string): Promise<Produto | null> {
+  const produtos = await buscarProdutos();
+  return produtos.find((p) => p.id === Number(id)) ?? null;
+}
+
 export async function cadastrarProduto(produto: NovoProduto) {
   const resposta = await fetch("/backend/produtos", {
     method: "POST",

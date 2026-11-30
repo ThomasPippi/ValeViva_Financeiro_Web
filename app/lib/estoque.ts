@@ -51,6 +51,17 @@ export type ExpedicaoInput = {
   usuarioId: number;
 };
 
+export type Expedicao = {
+  id: number;
+  loteId: number;
+  codigoLote: string;
+  codigoProduto: string | null;
+  nomeProduto: string | null;
+  quantidade: number;
+  destino: string;
+  dataHora: string;
+};
+
 export type RastreabilidadeLote = {
   codigoLote: string;
   produtoCodigo?: string;
@@ -128,6 +139,12 @@ export async function registrarEntradaEstoque(
     body: JSON.stringify(payload),
   });
   return parseResponse<SaldoEstoqueItem | MovimentacaoEstoque>(res);
+}
+
+/** GET /expedicoes: da mais recente para a mais antiga. */
+export async function listarExpedicoes(): Promise<Expedicao[]> {
+  const res = await fetch(`${API_BASE_URL}/expedicoes`, { cache: "no-store" });
+  return parseResponse<Expedicao[]>(res);
 }
 
 export async function registrarExpedicao(
